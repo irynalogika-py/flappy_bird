@@ -2,6 +2,16 @@ import sounddevice as sd
 import numpy as np
 from pygame import *
 from random import randint
+import os
+import sys
+
+def resource_path(relative_path):
+    # Повертає правильний шлях і для .py, і для .exe
+    try:
+        base_path = sys._MEIPASS  # коли exe
+    except Exception:
+        base_path = os.path.abspath(".")  # коли py
+    return os.path.join(base_path, relative_path)
 
 print(sd.query_devices())
 
@@ -39,15 +49,15 @@ clock = time.Clock()
 player_rect = Rect(150, window_size[1] // 2 - 100, 100, 100)
 
 # Завантажуємо зображення гравця з файлу
-player_image = image.load('player.png')  # Завантажуємо картинку
+player_image = image.load(resource_path('player2.png'))  # Завантажуємо картинку
 # Масштабуємо зображення під розмір прямокутника гравця
 player_image = transform.scale(player_image, (player_rect.width, player_rect.height))
 
 # Завантажуємо зображення труби з файлу
-pipe_image = image.load('pipe.png')  # Завантажуємо картинку
+pipe_image = image.load(resource_path('pipe.png'))  # Завантажуємо картинку
 
 # Завантажуємо звук
-collision_sound = mixer.Sound('collision.mp3')
+collision_sound = mixer.Sound(resource_path('collision.mp3'))
 collision_sound.set_volume(0.5)  # Гучність 50%
 
 
@@ -73,14 +83,38 @@ def generate_pipes(count, pipe_width=140, gap=280, min_height=50, max_height=400
         start_x += distance
 
     return pipes
+def draw_controls_menu(surface, mode):
+    lines = [
+        "V  - Voice / Keys",
+        "W  - Jump",
+        "Space - Jump",
+        "R  - Restart",
+        "ESC - Quit",
+        "",
+        "Mode:"
+    ]
 
+    x, y = 20, 120
+
+    # звичайні рядки
+    for line in lines:
+        text_surf = ui_font.render(line, True, 'black')
+        surface.blit(text_surf, (x, y))
+        y += 26
+
+    # підсвічений режим
+    if mode == "voice":
+        mode_text = ui_font.render("VOICE", True, (0, 150, 0))   # зелений
+    else:
+        mode_text = ui_font.render("KEYS", True, (0, 70, 180))   # синій
+
+    surface.blit(mode_text, (x + 70, y - 26))
 
 pipes = generate_pipes(150)  # Генеруємо 150 пар труб (300 окремих труб)
 main_font = font.Font(None, 100)  # Створюємо шрифт для відображення рахунку (розмір 100)
 score = 0  # Змінна для підрахунку очок гравця
 lose = False  # Прапорець стану гри (чи програв гравець)
-
-# y_vel = 2  # Швидкість падіння гравця після програшу
+ui_font = font.Font(None, 28)
 
 wait = 40
 y_vel = 0.0
@@ -88,28 +122,44 @@ gravity = 0.6
 THRESH = 0.06      # поріг спрацьовування “стрибка” (підлаштуй під мікрофон)
 IMPULSE = -8.0     # сила стрибка вгору
 jump_cooldown = 0  # лічильник кадрів
+running = True
+control_mode = "voice"   # або "keys"
 
 # Тримаємо відкритим аудіопотік, а всередині крутиться гра
 with sd.InputStream(samplerate=sr, channels=1, blocksize=block, callback=audio_cb):
     # Головний ігровий циклв
-    while True:
-        for e in event.get():  # Обробляємо всі події (натискання кнопок, закриття вікна тощо)
-            if e.type == QUIT:  # Якщо користувач закриває вікно
-                quit()  # Виходимо з програми
+    while running:
+        for e in event.get():      # Обробляємо всі події (натискання кнопок, закриття вікна тощо)
+            if e.type == QUIT:     # Якщо користувач закриває вікно
+                running = False    # Виходимо з програми
+            if e.type == KEYDOWN:
+                if e.key == K_ESCAPE:
+                    running = False
 
         # ЛОГІКА РУХУ, якщо голос гучніший за поріг — робимо "флап"
-        if mic_level > THRESH and jump_cooldown == 0:
-            print(THRESH)
-            y_vel = IMPULSE
-            jump_cooldown = 20  # 20 кадрів (~0.33 сек при 60 fps) до наступного стрибка
+        # VOICE CONTROL
+        if control_mode == "voice":
+            if mic_level > THRESH and jump_cooldown == 0:
+                y_vel = IMPULSE
+                jump_cooldown = 20
+
+        # KEYBOARD CONTROL
+        if control_mode == "keys":
+            keys = key.get_pressed()
+            if (keys[K_w] or keys[K_SPACE]) and jump_cooldown == 0:
+                y_vel = IMPULSE
+                jump_cooldown = 20
+
         y_vel += gravity
         player_rect.y += int(y_vel)
 
         if jump_cooldown > 0:
             jump_cooldown -= 1
 
-        window.fill('sky blue')  # Заповнюємо екран блакитним кольором (фон неба)
+        window.fill('aqua')  # Заповнюємо екран блакитним кольором (фон неба)
         window.blit(player_image, player_rect)  # Малюємо гравця
+
+        draw_controls_menu(window, control_mode)
 
         # Проходимо по всіх трубах ([:] створює копію списку для безпечного видалення)
         for pipe in pipes[:]:
@@ -155,12 +205,8 @@ with sd.InputStream(samplerate=sr, channels=1, blocksize=block, callback=audio_c
 
         # Якщо натиснута клавіша W і гра не закінчена - рухаємо гравця вгору
         if keys[K_w] and not lose:
-            # player_rect.y -= 15
             y_vel = IMPULSE
-            # Якщо натиснута клавіша S і гра не закінчена - рухаємо гравця вниз
-        if keys[K_s] and not lose:
-            # player_rect.y += 15
-            y_vel = abs(IMPULSE)
+
         # Якщо натиснута клавіша R і гра закінчена - перезапускаємо гру
         if keys[K_r] and lose:
             lose = False  # Скидаємо прапорець програшу
@@ -169,17 +215,8 @@ with sd.InputStream(samplerate=sr, channels=1, blocksize=block, callback=audio_c
             player_rect.y = window_size[1] // 2 - 100  # Повертаємо гравця на початкову позицію
             y_vel = 0.0
 
-        # Якщо гравець торкнувся нижнього краю екрана
-        # if player_rect.y >= window_size[1] - player_rect.h:
-        #     lose = True  # Гравець програв
-        #
-        # # Анімація падіння після програшу
-        # if lose:
-        #     collision_sound.play()
-        #     # Продовжуємо падіння тільки якщо гравець не надто далеко за екраном
-        #     if player_rect.y < window_size[1] + 100:  # Дати трохи запасу
-        #         player_rect.y += y_vel  # Рухаємо гравця вниз
-        #         y_vel *= 1.1  # Прискорюємо падіння (ефект гравітації)
+        if keys[K_v] and lose:
+            control_mode = "keys" if control_mode == "voice" else "voice"
 
         if player_rect.bottom > window_size[1]:
             player_rect.bottom = window_size[1]
@@ -198,3 +235,5 @@ with sd.InputStream(samplerate=sr, channels=1, blocksize=block, callback=audio_c
         else:
             lose = False
             wait = 40
+
+quit()
